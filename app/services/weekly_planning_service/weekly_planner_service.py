@@ -107,7 +107,12 @@ class WeeklyPlannerService:
 
     @staticmethod
     def generate_plan(user_id: int, week_start_date: date = None) -> object:
-        """Generate and persist a weekly plan for the given user and week.
+        """Generate and persist the weekly plan for the given user and week.
+
+        One weekly plan per farm (user), updated in place: every rebuild (daily update,
+        simulator, startup, weekly job) reuses the user's plan row and replaces its entries.
+        Any further plans of the user are deleted – nothing references weekly plans or their
+        entries; the change log is plan_event_override.
 
         Parameters
         ----------
@@ -119,15 +124,20 @@ class WeeklyPlannerService:
         -------
         WeeklyPlan ORM object
         """
+        from datetime import datetime
+        from app.models.weekly_plan import WeeklyPlan
+
         if week_start_date is None:
             week_start_date = clock.today()
 
         week_end_date = week_start_date + timedelta(days=6)
 
-        # Deactivate any previously active plan for this user
-        existing = WeeklyPlanRepository.get_active_by_user_id(user_id)
-        if existing:
-            WeeklyPlanRepository.update(existing, {"currently_active": False})
+        # The user's plan to reuse (the active one, else the newest); any others are removed.
+        plans = (WeeklyPlan.query.filter_by(user_id=user_id)
+                 .order_by(WeeklyPlan.currently_active.desc(), WeeklyPlan.id.desc()).all())
+        existing = plans[0] if plans else None
+        for extra in plans[1:]:
+            WeeklyPlanRepository.delete(extra)          # cascades to its entries
 
         # Resolve seasonal plan id (for reference / traceability)
         seasonal_plan_id = WeeklyPlannerService._get_seasonal_plan_id(user_id)
@@ -138,14 +148,18 @@ class WeeklyPlannerService:
         # Step 2 — apply climate adjustments (also filters events to current week)
         adjusted_plan = RuleEngine.adjust_weekly_plan(raw_plan, week_start_date)
 
-        # Persist top-level plan
-        plan = WeeklyPlanRepository.create({
-            "user_id":          user_id,
+        # Persist the top-level plan: update the existing row in place, or create the first one.
+        header = {
             "week_start_date":  week_start_date,
             "week_end_date":    week_end_date,
             "currently_active": True,
             "seasonal_plan_id": seasonal_plan_id,
-        })
+        }
+        if existing is not None:
+            existing.entries.clear()                    # delete-orphan: the old entries are removed
+            plan = WeeklyPlanRepository.update(existing, {**header, "generated_at": datetime.utcnow()})
+        else:
+            plan = WeeklyPlanRepository.create({"user_id": user_id, **header})
 
         # Index raw events by crop_id for original_events lookup
         raw_by_crop = {r["crop_id"]: r["week_events"] for r in raw_plan}

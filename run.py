@@ -66,12 +66,36 @@ def ensure_added_columns():
         print(f"Added missing column {table_name}.{column_name} ({col_type}) on {engine.dialect.name}")
 
 
+def remove_inactive_weekly_plans() -> int:
+    """One weekly plan per farm: remove inactive weekly plans (and their entries) left by older
+    versions, which created a new plan on every rebuild. Only when nothing else references
+    weekly_plan / weekly_plan_entry (checked on the live schema); returns the plans removed."""
+    from sqlalchemy import inspect
+    from app.models.weekly_plan import WeeklyPlan
+
+    inspector = inspect(db.engine)
+    referencing = [(t, fk["referred_table"]) for t in inspector.get_table_names() if t != "weekly_plan_entry"
+                   for fk in inspector.get_foreign_keys(t)
+                   if fk.get("referred_table") in ("weekly_plan", "weekly_plan_entry")]
+    if referencing:
+        logger.warning("Weekly plan cleanup skipped: other tables reference weekly plans %s", referencing)
+        return 0
+    stale = WeeklyPlan.query.filter_by(currently_active=False).all()
+    for plan in stale:
+        db.session.delete(plan)                         # cascades to its entries
+    db.session.commit()
+    if stale:
+        logger.info("Weekly plan cleanup: removed %d inactive weekly plan(s)", len(stale))
+    return len(stale)
+
+
 def bootstrap():
     app = create_app()
 
     with app.app_context():
         db.create_all()
         ensure_added_columns()
+        remove_inactive_weekly_plans()
         populate_vocabulary_run()
         populate_rulebooks_run(db)
         seed_data_run()
