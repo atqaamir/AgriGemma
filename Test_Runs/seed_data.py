@@ -57,10 +57,40 @@ def clear_demo_tables():
     db.session.commit()
 
 
+# Seeded preparation / inspection tasks and the crop they prepare: (task id, crop_name_id,
+# field id), filled by run(). The seasonal plan is built after the seed, so link_prep_tasks()
+# sets their seasonal_plan_entry_id once it exists (startup and Reset demo).
+_PREP_LINKS = []
+
+
+def link_prep_tasks() -> int:
+    """Link the seeded preparation tasks to their crop's seasonal plan entry (by crop + field,
+    never by title). "Skip this season" then cancels them and Undo reactivates them."""
+    from app.services.plan_override_service import PlanOverrideService
+    linked = 0
+    for task_id, crop_name_id, field_id in _PREP_LINKS:
+        task = Task.query.get(task_id)
+        if task is None:
+            continue
+        entry = PlanOverrideService.match_entry(task.user_id, crop_name_id, field_id,
+                                                context=f"prep task {task_id}")
+        if entry is not None:
+            task.seasonal_plan_entry_id = entry.id
+            linked += 1
+    db.session.commit()
+    return linked
+
+
 def run():
     # DO NOT create app here (run.py already did it)
 
     clear_demo_tables()
+    _PREP_LINKS.clear()
+    prep = []                                   # (Task, crop_name_id) → _PREP_LINKS after commit
+
+    def prep_for(crop_name_id, task):
+        prep.append((task, crop_name_id))
+        return task
 
     # ---- USERS ----
     user = [
@@ -269,7 +299,7 @@ def run():
         # ── User[0] - Ahmad Khan (Punjab, before sowing) — 5 tasks ────────────────────
         # Maize sowing planned 6 May (Punjab Wheat Belt), Cotton 7 May (The Reservoir),
         # Rice on North Field Alpha is Not Feasible.
-        Task(
+        prep_for(1, Task(                           # maize
             title="Prepare seedbed for maize — Punjab Wheat Belt",
             priority="high", completed=False,
             created_at=datetime.utcnow(), due_date=today,
@@ -277,8 +307,8 @@ def run():
             description="Plough and level the field and break clods so the maize seed can go in tomorrow (sowing planned in the weekly plan).",
             notes="Check soil moisture at seed depth; the soil is dry after a hot week.",
             crop_id=None, field_id=sample_fields[2].id, user_id=user[0].id,
-        ),
-        Task(
+        )),
+        prep_for(3, Task(                           # cotton
             title="Prepare seedbed for cotton — The Reservoir",
             priority="high", completed=False,
             created_at=datetime.utcnow(), due_date=today + timedelta(days=1),
@@ -286,8 +316,8 @@ def run():
             description="Plough and level The Reservoir and make the beds for cotton (sowing planned in the weekly plan).",
             notes="Recycled water: check the irrigation channel before sowing.",
             crop_id=None, field_id=sample_fields[1].id, user_id=user[0].id,
-        ),
-        Task(
+        )),
+        prep_for(1, Task(                           # maize
             title="Check soil before sowing — Punjab Wheat Belt",
             priority="high", completed=False,
             created_at=datetime.utcnow(), due_date=today,
@@ -296,7 +326,7 @@ def run():
                         "wheat stubble and the hard surface crust before the maize is sown tomorrow.",
             notes="Break the crust and clear stubble where it would block the seed drill.",
             crop_id=None, field_id=sample_fields[2].id, user_id=user[0].id,
-        ),
+        )),
         Task(
             title="Repair Broken Irrigation Pipe",
             priority="medium", completed=False,
@@ -377,6 +407,7 @@ def run():
 
     db.session.add_all(sample_tasks)
     db.session.commit()
+    _PREP_LINKS.extend((t.id, crop_name_id, t.field_id) for t, crop_name_id in prep)
 
     # # ---- ALERTS ----
     # sample_alert = [

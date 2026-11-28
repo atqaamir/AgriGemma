@@ -24,6 +24,8 @@ from app.utils import clock
 logger = logging.getLogger(__name__)
 
 SOW_ANYWAY_REASON = "Farmer decision: sow anyway"
+PREP_SKIPPED_REASON = "Cancelled: crop skipped this season"
+PREP_UNDONE_REASON = "Reactivated: skipping this season was undone"
 
 
 class DecisionError(ValueError):
@@ -159,6 +161,40 @@ def sow_anyway(user_id: int, task_id: int) -> dict:
             "sow_task_id": sow.id if sow else None, "against_recommendation": against, "crop": crop}
 
 
+def _linked_non_plan_tasks(user_id: int, entry_id: int) -> list:
+    """Not-completed tasks linked to the entry that the plan sync does not manage: the seeded
+    preparation / inspection tasks (category "field"). Plan and decision tasks are excluded."""
+    from app.services.task_generation_service import DECISION_TASK_TYPE, PLAN_TASK_CATEGORY
+    return (Task.query.filter(Task.user_id == user_id, Task.seasonal_plan_entry_id == entry_id,
+                              Task.completed.is_(False), Task.task_category != PLAN_TASK_CATEGORY,
+                              Task.task_type != DECISION_TASK_TYPE)
+            .order_by(Task.id).all())
+
+
+def _cancelled_by_skip(task: Task) -> bool:
+    """The task's last history change is the cancellation by "Skip this season"."""
+    import json
+    try:
+        history = json.loads(task.task_changes or "[]")
+    except (TypeError, ValueError):
+        return False
+    last = history[-1] if isinstance(history, list) and history else None
+    return bool(last and last.get("change_type") == "is_active" and last.get("new_value") is False
+                and last.get("reason") == PREP_SKIPPED_REASON)
+
+
+def reactivate_prep_tasks(user_id: int, entry_id: int, reason: str = PREP_UNDONE_REASON) -> list:
+    """The skip no longer applies (Undo, or the simulated scenario it belonged to ended):
+    reactivate exactly the preparation tasks the skip cancelled. Returns their ids."""
+    out = []
+    for t in _linked_non_plan_tasks(user_id, entry_id):
+        if not t.is_active and _cancelled_by_skip(t):
+            _record(t, [{"change_type": "is_active", "original_value": False, "new_value": True,
+                         "reason": reason}], {"is_active": True})
+            out.append(t.id)
+    return out
+
+
 def skip_season(user_id: int, task_id: int) -> dict:
     task, entry = _open_decision_task(user_id, task_id)
     today = clock.today()
@@ -167,9 +203,16 @@ def skip_season(user_id: int, task_id: int) -> dict:
     _record(task, [{"change_type": "completed", "original_value": False, "new_value": True,
                     "reason": "Decided: skip this season"}],
             {"completed": True, "completed_at": clock.now()})
+    cancelled = []
+    for t in _linked_non_plan_tasks(user_id, entry.id):           # preparation tasks of this crop
+        if t.is_active:
+            _record(t, [{"change_type": "is_active", "original_value": True, "new_value": False,
+                         "reason": PREP_SKIPPED_REASON}], {"is_active": False})
+            cancelled.append(t.id)
     _replan(user_id)
-    logger.info("Decision task %s: %s skipped for the season (entry %s)", task.id, _crop(entry), entry.id)
-    return {"decision": "skip_season", "crop": _crop(entry)}
+    logger.info("Decision task %s: %s skipped for the season (entry %s, preparation tasks cancelled: %s)",
+                task.id, _crop(entry), entry.id, cancelled)
+    return {"decision": "skip_season", "crop": _crop(entry), "cancelled_tasks": cancelled}
 
 
 def undo(user_id: int, entry_id: int) -> dict:
@@ -193,6 +236,7 @@ def undo(user_id: int, entry_id: int) -> dict:
     for row in planned:
         db.session.delete(row)
     db.session.commit()
+    reactivated = reactivate_prep_tasks(user_id, entry.id) if undone == "skip this season" else []
     task = (Task.query.filter(Task.user_id == user_id, Task.seasonal_plan_entry_id == entry.id,
                               Task.task_type == DECISION_TASK_TYPE, Task.completed.is_(True))
             .order_by(Task.id.desc()).first())
@@ -202,6 +246,7 @@ def undo(user_id: int, entry_id: int) -> dict:
                 {"completed": False, "completed_at": None, "is_active": True, "due_date": today,
                  "ai_explanation": None})
     _replan(user_id)
-    logger.info("Entry %s: decision '%s' undone (decision task %s reopened)", entry.id, undone,
-                task.id if task else None)
-    return {"undone": undone, "decision_task_id": task.id if task else None, "crop": _crop(entry)}
+    logger.info("Entry %s: decision '%s' undone (decision task %s reopened, preparation tasks reactivated: %s)",
+                entry.id, undone, task.id if task else None, reactivated)
+    return {"undone": undone, "decision_task_id": task.id if task else None, "crop": _crop(entry),
+            "reactivated_tasks": reactivated}

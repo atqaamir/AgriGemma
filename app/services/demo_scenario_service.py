@@ -122,6 +122,10 @@ def _restore_plan(user_id: int) -> None:
                                           source=PlanEventOverride.SOURCE_FARMER_PLANNED).delete()
         entry = SeasonalPlanEntry.query.get(entry_id)
         if entry is not None:
+            if entry.skipped_on:
+                from app.services.decision_actions_service import reactivate_prep_tasks
+                reactivate_prep_tasks(user_id, entry_id,
+                                      "Reactivated: the simulated scenario changed, the skip no longer applies")
             entry.skipped_on = None
     for note in _removed_notes.pop(user_id, []):
         db.session.add(Notification(**note))
