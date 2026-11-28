@@ -66,6 +66,41 @@ def simulator_remaining(user_id: int) -> int:
     return max(0, int(cooldown - (time.monotonic() - last) + 0.999))
 
 
+# ── Update lock: a simulator run and a "Reset demo" never run at the same time ──────────
+# A simulator run locks its farm; a reset reseeds every farm, so it starts only when no farm
+# is busy and blocks every simulator run while it runs. In memory (1 gunicorn worker, like
+# the cooldowns). Checked before the cooldown, so a refused request does not use it up.
+BUSY_MESSAGE = "Another update is running – try again in a moment"
+_busy_farms = set()
+_resetting = [False]
+
+
+def try_lock_farm(user_id: int) -> bool:
+    with _lock:
+        if _resetting[0] or user_id in _busy_farms:
+            return False
+        _busy_farms.add(user_id)
+        return True
+
+
+def unlock_farm(user_id: int) -> None:
+    with _lock:
+        _busy_farms.discard(user_id)
+
+
+def try_lock_reset() -> bool:
+    with _lock:
+        if _resetting[0] or _busy_farms:
+            return False
+        _resetting[0] = True
+        return True
+
+
+def unlock_reset() -> None:
+    with _lock:
+        _resetting[0] = False
+
+
 def reset_remaining() -> int:
     """Seconds until "Reset demo" may run again (read-only, nothing recorded)."""
     with _lock:

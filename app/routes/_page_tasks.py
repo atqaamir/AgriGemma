@@ -247,6 +247,16 @@ def reset_demo(user_id):
     """Back to the fresh-start state (reseed + calm startup forecast). Allowed on the live
     demo (only demo data), unlike Refresh Data; one reset per 60 s for the whole app."""
     from app.utils import demo_flags
+    if not demo_flags.try_lock_reset():          # a simulator run (or a reset) is in progress
+        return jsonify({"error": demo_flags.BUSY_MESSAGE}), 409
+    try:
+        return _reset_demo_locked(user_id)
+    finally:
+        demo_flags.unlock_reset()
+
+
+def _reset_demo_locked(user_id):
+    from app.utils import demo_flags
     wait = demo_flags.reset_wait_seconds()
     if wait:
         resp = jsonify({"error": f"The demo was just reset – try again in {wait} s", "retry_after": wait})
@@ -273,6 +283,17 @@ def run_weather_simulator(user_id):
     key = (request.get_json(silent=True) or {}).get("scenario") or scenarios.DEFAULT
     if key not in scenarios.SCENARIOS:   # before the cooldown: a bad request does not use it up
         return jsonify({"error": f"Unknown scenario: {key}"}), 400
+    if not demo_flags.try_lock_farm(user_id):    # a reset or another run for this farm is in progress
+        return jsonify({"error": demo_flags.BUSY_MESSAGE}), 409
+    try:
+        return _run_weather_simulator_locked(user_id, key)
+    finally:
+        demo_flags.unlock_farm(user_id)
+
+
+def _run_weather_simulator_locked(user_id, key):
+    from app.utils import demo_flags
+    from app.services import demo_scenario_service as scenarios
     wait = demo_flags.simulator_wait_seconds(user_id)
     if wait:
         resp = jsonify({"error": f"Simulator just ran – try again in {wait} s", "retry_after": wait})

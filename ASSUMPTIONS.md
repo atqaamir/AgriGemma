@@ -393,6 +393,12 @@ The following assumptions define the current scope and operational boundaries of
   notifications), so the scenarios can be run again. It never touches vocabulary or rulebook tables. One reset per
   60 s for the whole app (HTTP 429 with "try again in N s"); the confirmation is in the page (no browser popup).
   Everyone using the live demo at that moment sees the reset (one shared demo farm).
+- **Update lock:** a simulator run and a reset never run at the same time (another tab or another visitor gets
+  HTTP 409 "Another update is running – try again in a moment"). A simulator run locks its farm; a reset reseeds every
+  farm, so it starts only when no farm is busy. The lock is checked before the cooldown (a refused click does not use
+  it up) and released when the update is done; the AI texts that follow in the background are not part of it. In the
+  page, both buttons and the scenario dropdown are disabled until the in-place refresh is done. Like the cooldown, the
+  lock is kept in memory (one gunicorn worker); with several workers both move to a shared store such as Redis.
 - **Rate limit after a simulator click:** the daily update itself makes several AI calls (change notifications,
   "Why" explanations), so a chatbot question right after a click may hit Google's rate limit (HTTP 429) for Gemma.
   `GOOGLE_AI_FALLBACK_MODEL` (set on Render) answers in that case; without it the chatbot shows its rule-based answer.
