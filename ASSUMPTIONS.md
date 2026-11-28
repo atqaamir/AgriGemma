@@ -212,6 +212,15 @@ The following assumptions define the current scope and operational boundaries of
   - The harvest card shows "<crop>: sowing decision pending" / "skipped this season" instead of a harvest date.
   - *Skip this season*: `seasonal_plan_entry.skipped_on` (nullable column, added at startup like the other added
     columns) – no plan events or tasks for the crop; the weekly plan shows "Skipped by the farmer".
+    The crop's preparation tasks are cancelled too: the seeded seedbed and "Check soil before sowing" tasks are
+    linked to their crop's plan entry (`seasonal_plan_entry_id`, set by crop + field after the plan is built,
+    never by title); Skip deactivates the open ones with the history note "Cancelled: crop skipped this season",
+    and Undo reactivates exactly those (a task cancelled or completed separately stays as it is); so does a
+    scenario change in the simulator, which already clears a skip made in scenario 3. The weather
+    rules for non-plan tasks only touch active tasks, so they never move or reopen a cancelled one. The chatbot
+    is told which preparation tasks were cancelled because the crop is skipped.
+  - The Crops and Fields pages show the plan status on the crop/field card, read from the plan (the crop record
+    is not changed): "Skipped this season", "Sowing decision pending" or "Sowing planned: <date> (your decision)".
   - Both close (complete) the decision task with the reason in its history. **Undo** on the weekly plan page removes
     the `farmer_planned` overrides / clears `skipped_on` and reopens the decision task; refused once sowing is
     recorded as done.
@@ -569,7 +578,9 @@ The following improvements and extensions are planned for future development ite
 - Automatically advance crop growth stages over time: derive the current stage from the actual sowing date plus
   crop-specific stage durations (rule data with a source), with farmer correction, so flowering rules apply during
   flowering.
-- Introduce task dependency chains.
+- Introduce task dependency chains. Preparation tasks (seedbed, soil check) are linked to their crop's plan entry
+  but do not move when sowing moves; with dependencies they would follow the sowing date (e.g. seedbed 1 day
+  before sowing).
 - Model resource constraints including:
   - labour
   - water
