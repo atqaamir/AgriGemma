@@ -468,8 +468,20 @@ def _fetch_plan(user_id: int) -> dict:
                  and not a["adjustment"].startswith("[Monitor]")][:1]
         if entry.skipped_on or w.get("sowing_status") in ("decision_needed", "overdue"):
             # No sowing scheduled: irrigation, fertilization and harvest dates do not apply yet.
+            skipped_note = "Skipped by the farmer for this season"
+            if entry.skipped_on:
+                # Its preparation tasks were cancelled with it (they are no longer in the task list).
+                from app.models.task import Task
+                from app.services.decision_actions_service import _cancelled_by_skip
+                gone = [t.title for t in Task.query.filter(
+                            Task.user_id == user_id, Task.seasonal_plan_entry_id == entry.id,
+                            Task.task_category != "plan", Task.completed.is_(False), Task.is_active.is_(False))
+                        .order_by(Task.id) if _cancelled_by_skip(t)]
+                if gone:
+                    skipped_note += ("; its preparation tasks were cancelled because the crop is skipped: "
+                                     + "; ".join(gone))
             crops.append({"crop": name, "field": field, "sown_on": None, "sowing": None,
-                          "sowing_note": ("Skipped by the farmer for this season" if entry.skipped_on else
+                          "sowing_note": (skipped_note if entry.skipped_on else
                                           (sowing_note or "decision needed") +
                                           " – no sowing, irrigation, fertilization or harvest dates until the "
                                           "farmer decides"),
