@@ -44,8 +44,8 @@ AgriGemma turns forecasts into concrete farming decisions: what to do, when, and
 An experienced farmer already knows that a field needs to drain after heavy rain, or that cotton wants more warmth
 than maize. AgriGemma does not try to teach him farming. It adds **foresight and planning**:
 
-- **Lead time.** The forecast is applied days ahead, field by field: on 5 May the farmer already sees that cotton will
-  likely wait until 9 May, so he can rearrange labour, machinery, seed or his irrigation water turn.
+- **Lead time.** The forecast is applied days ahead, field by field: with the Light showers forecast, on 5 May the farmer
+  already sees that cotton will likely wait until 9 May, so he can rearrange labour, machinery, seed or his irrigation water turn.
 - **A plan that stays current.** Every morning the plan matches the newest forecast, without recalculating by hand.
 - **Consistency.** When one date moves, everything that depends on it (irrigation start, fertilization, harvest)
   moves too, across all fields.
