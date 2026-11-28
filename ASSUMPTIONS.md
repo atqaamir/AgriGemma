@@ -553,6 +553,17 @@ The following improvements and extensions are planned for future development ite
 
 ---
 
+## Owners, Helpers and Access (README: "Who it helps")
+
+- Logins and roles: owner vs. helper. The helper ticks off tasks; the owner makes the hard decisions (decision tasks,
+  Sow anyway / Skip this season).
+- How-to guidance per task, step by step, for a helper who is not a farming expert.
+- Proof of work: who ticked a task and when, optionally with a photo.
+- SMS and push notifications in Urdu.
+- An icon-first or voice mode for farmers and helpers with low literacy.
+
+---
+
 ## Planning & Task Intelligence
 
 - Automatically advance crop growth stages over time: derive the current stage from the actual sowing date plus
