@@ -1,7 +1,8 @@
 # AgriGemma: A Climate-Smart Seasonal Planner for Smallholder Farmers
 
-A farming assistant that keeps a season plan, checks the weather forecast every day, moves tasks when the
-weather changes, and uses Gemma 4 to explain the plan and answer the farmer's questions.
+A planning assistant for farmers: it watches the forecast for every field, keeps the season plan current, tells the
+farmer what to do today and why, and flags hard decisions early, so he is prepared instead of surprised. Gemma 4
+explains the plan and answers the farmer's questions; agronomic rules make the decisions.
 
 **Live demo:** https://agrigemma.onrender.com (free instance: the first request after a quiet period can take a
 minute while it wakes up)
@@ -38,6 +39,33 @@ AgriGemma turns forecasts into concrete farming decisions: what to do, when, and
 4. **Explanations and chat.** Gemma 4 explains why each task matters, writes the change notifications and a farm
    report, and answers questions in a chatbot that knows the farm.
 
+### What it adds for the farmer
+
+An experienced farmer already knows that a field needs to drain after heavy rain, or that cotton wants more warmth
+than maize. AgriGemma does not try to teach him farming. It adds **foresight and planning**:
+
+- **Lead time.** The forecast is applied days ahead, field by field: on 5 May the farmer already sees that cotton will
+  likely wait until 9 May, so he can rearrange labour, machinery, seed or his irrigation water turn.
+- **A plan that stays current.** Every morning the plan matches the newest forecast, without recalculating by hand.
+- **Consistency.** When one date moves, everything that depends on it (irrigation start, fertilization, harvest)
+  moves too, across all fields.
+- **Help with hard calls.** When no good day is left, the options, the facts and a recommendation; the farmer decides.
+
+This matters more as farming calendars become less reliable: the farmer's rules of thumb still hold, but last
+year's dates do not.
+
+### Who it helps
+
+- **Farmers** who want their season plan kept up to date with the forecast.
+- **Farm owners who delegate.** The plan carries the expertise, so a helper or farmhand who is not a farming expert
+  can follow the daily list, with the reason for each task, and the list updates itself when the weather changes.
+  Hard decisions stay with the owner.
+- **People who manage many farms** (an extension officer, a cooperative, a company working with contract farmers),
+  who cannot check hundreds of farms against the forecast every morning by hand.
+
+Supporting these fully needs more than the demo has today (logins and roles, how-to guidance, SMS in Urdu); see
+[ASSUMPTIONS.md](ASSUMPTIONS.md).
+
 **Design rule: the rules decide, the AI explains.** When to sow is decided by a deterministic, auditable rule base.
 A wrong guess there costs the farmer a crop, so the model never decides it. Gemma 4 is used where language matters:
 explanations, summaries, recommendations the farmer can accept or reject, and conversation.
@@ -50,7 +78,16 @@ Open the live demo and go to **My Tasks**. The demo date is fixed at 5 May 2027 
 the demo always shows the same starting point.
 
 The **Weather Change Simulator** applies a forecast change and runs the full daily update immediately, instead of
-waiting for the 5:00 AM job. The info icon next to each scenario explains the change and the expected result.
+waiting for the 5:00 AM job. The info icon next to each scenario explains the change and the expected result. Each
+scenario shows a different side of the system:
+
+- **Light showers** shows the crop-specific rules on an ordinary week: the light rain is harmless, but the cool,
+  cloudy days are too cool and too dark for cotton to germinate well (it needs 30–40 °C and more than 8 h of sun at
+  sowing), so cotton waits two days while maize stays on plan.
+- **Heavy rain** shows the whole chain reacting: waterlogged seed beds (including the day after the rain), the
+  sowing window, the cascade to later events, the moved task, the notification and the AI explanation.
+- **Sowing window running out** shows the human in the loop: the rules find no suitable day left and hand the
+  decision to the farmer, with the facts and a grounded AI recommendation.
 
 | Scenario | What changes | What the rules do |
 |---|---|---|
@@ -74,13 +111,14 @@ A layered Flask application. Requests always flow top to bottom:
 
 ```
 Routes (pages and APIs: /mytasks, /myfields, /mycrops, /chatbot, /notifications, /weather)
-  → Agents      (orchestration: CoordinatorAgent and the agents it calls)
+  → Orchestrators (named "agents" in the code: CoordinatorAgent and the agents it calls)
   → Services    (rules, planning, tasks, risk, AI, chatbot)
   → Repositories (database access)
   → Models      (SQLAlchemy: PostgreSQL on Render, SQLite locally)
 ```
 
-The agents are plain Python classes that coordinate the work, not LLM agents. Routes never call agents directly:
+The orchestrators are plain Python classes that run fixed steps in a fixed order; no LLM decides the flow. They are
+named "agents" in the code, from the hackathon's multi-agent framing. Routes never call them directly:
 everything goes through the `CoordinatorAgent`, which calls the `RiskAgent`, `PlanningAgent`, `NotificationAgent`
 and `DashboardAgent`.
 
