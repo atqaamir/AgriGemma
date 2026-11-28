@@ -555,23 +555,34 @@
   }
 
   /* ── Change Popup ─────────────────────────────────────────────────────── */
-  /* A corner toast, not a modal: only the card takes clicks, the page around it stays usable
-     (chat input, buttons). Top right on wide screens, across the top on a phone. */
-  #changeAlertsContainer { pointer-events: none; }
+  /* Centred on the screen, but not a modal: the container covers the screen with
+     pointer-events: none, only the card takes clicks, so the page around it stays usable.
+     Elements marked data-alert-avoid (the chat input bar) are kept free: the container then
+     ends above them (--alert-avoid-bottom, set by the script). */
+  #changeAlertsContainer {
+    pointer-events: none;
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    bottom: var(--alert-avoid-bottom, 16px);
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   .notif-change-popup {
     pointer-events: auto;
-    position: fixed;
-    top: 76px;
-    right: 16px;
+    position: relative;
     background: #1a0a0a;
     border: 2px solid #ff3b3b;
     border-radius: 14px;
     padding: 18px 20px;
     box-shadow: 0 0 0 4px rgba(255, 59, 59, 0.2), 0 16px 48px rgba(0, 0, 0, 0.6);
-    z-index: 3000;
-    width: calc(100% - 32px);
+    width: 100%;
     max-width: 380px;
-    max-height: calc(100vh - 160px);
+    max-height: 100%;
+    box-sizing: border-box;
     overflow-y: auto;
     animation: changeAlarmIn 0.25s cubic-bezier(0.22, 0.68, 0, 1.2) both,
                changeAlarmPulse 2s ease-in-out 0.25s infinite;
@@ -1274,6 +1285,7 @@
     const container = $id('changeAlertsContainer');
     if (!container) { changeActive = false; return; }
 
+    updateAlertAvoid();
     const el = document.createElement('div');
     el.className = 'notif-change-popup';
     el.setAttribute('role', 'status');
@@ -1297,6 +1309,26 @@
       markAsRead(n.id);
       dismiss();
     });
+  }
+
+  // The alert never covers elements marked data-alert-avoid (the chat input bar): the alert
+  // area ends 8px above the highest of them that sits in the lower half of the screen.
+  function updateAlertAvoid() {
+    const container = $id('changeAlertsContainer');
+    if (!container) return;
+    const h = window.innerHeight;
+    let bottom = 16;
+    document.querySelectorAll('[data-alert-avoid]').forEach(a => {
+      const r = a.getBoundingClientRect();
+      if (r.width && r.height && r.top > h / 2) bottom = Math.max(bottom, Math.ceil(h - r.top + 8));
+    });
+    container.style.setProperty('--alert-avoid-bottom', `${bottom}px`);
+  }
+  window.addEventListener('resize', updateAlertAvoid);
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(updateAlertAvoid);
+    const watch = () => document.querySelectorAll('[data-alert-avoid]').forEach(a => ro.observe(a));
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
   }
 
   // ── Mark read ─────────────────────────────────────────────────────────────
