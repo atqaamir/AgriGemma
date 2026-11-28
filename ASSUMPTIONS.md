@@ -616,6 +616,7 @@ The following improvements and extensions are planned for future development ite
 
 - Make the interface significantly more reactive and real-time.
 - Ensure plans, alerts, and tasks update instantly without manual refreshes.
+- Sow anyway / Skip on the crops and fields pages still reload the page; use the in-place refresh there too.
 - Refresh task insights and the farm report lazily: regenerate once when a stale page is opened, debounced, and only
   for meaningful changes.
 
