@@ -214,7 +214,32 @@
 <script>
 const PLAN  = JSON.parse(document.getElementById('plan-data').textContent);
 const USER_ID = {{ user_id }};
-const CROPS = (PLAN && PLAN.entries) ? PLAN.entries : [];
+let CROPS = (PLAN && PLAN.entries) ? PLAN.entries : [];
+let SELECTED_INDEX = 0;
+
+// After Undo: the plan is refreshed in place (no reload): the page is fetched again and the
+// crop cards and plan data are swapped, the same crop stays selected. Any failure → a reload.
+async function refreshPlanViews() {
+  try {
+    const res = await fetch(window.location.href, { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    const data = doc.getElementById('plan-data');
+    const cards = doc.getElementById('crop-cards');
+    if (!data || !cards) throw new Error('incomplete page');
+    const fresh = JSON.parse(data.textContent);
+    CROPS = (fresh && fresh.entries) ? fresh.entries : [];
+    document.getElementById('crop-cards').innerHTML = cards.innerHTML;
+    const card = document.querySelector(`.crop-card[data-index="${SELECTED_INDEX}"]`) || document.querySelector('.crop-card');
+    if (card) selectCrop(card, parseInt(card.dataset.index));
+    if (window.checkNotificationsNow) window.checkNotificationsNow();
+    return true;
+  } catch (e) {
+    console.warn('In-place refresh failed, reloading:', e);
+    window.location.reload();
+    return false;
+  }
+}
 
 const TODAY = new Date('{{ today_str }}');
 
@@ -274,6 +299,7 @@ function selectCrop(el, index) {
 
   const crop = CROPS[index];
   if (!crop) return;
+  SELECTED_INDEX = index;
 
   const header   = document.getElementById('panel-header');
   const timeline = document.getElementById('timeline-panel');
@@ -348,7 +374,7 @@ async function confirmUndo() {
     if (r.ok) {
       res.className = 'text-sm font-medium text-primary';
       res.textContent = `Undone (${body.undone}). The decision task is back on your list.`;
-      setTimeout(() => window.location.reload(), 1400);
+      setTimeout(refreshPlanViews, 1400);
     } else {
       res.className = 'text-sm font-medium text-error';
       res.textContent = body.error || 'That did not work – please try again.';

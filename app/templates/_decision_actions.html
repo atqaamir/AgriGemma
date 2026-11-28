@@ -127,7 +127,13 @@
         res.textContent = pending === 'sow'
           ? `Decided: sow ${body.crop || ''} on ${fmt(new Date(body.date + 'T00:00:00'))}. The sowing task is on your list.`
           : `Decided: ${body.crop || 'the crop'} is skipped for this season.`;
-        setTimeout(() => window.location.reload(), 1400);
+        if (typeof window.refreshPlanViews === 'function') {
+          // Tasks page: refreshed in place (it falls back to a reload itself); the modal then closes.
+          window.refreshPlanViews();
+          setTimeout(() => { if (typeof window.closeTaskDetailModal === 'function') window.closeTaskDetailModal(); }, 1400);
+        } else {
+          setTimeout(() => window.location.reload(), 1400);   // crops and fields pages
+        }
       } else {
         res.className = 'text-sm font-medium text-error';
         res.textContent = body.error || 'That did not work – please try again.';

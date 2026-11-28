@@ -971,6 +971,10 @@
     }
   }
 
+  // After an in-place plan refresh (simulator, Reset demo, decision actions): check at once,
+  // without waiting for the 10-second poll.
+  window.checkNotificationsNow = loadNotifications;
+
   // ── Badge ─────────────────────────────────────────────────────────────────
   function updateBadge() {
     const badge = $id('notificationBadge');

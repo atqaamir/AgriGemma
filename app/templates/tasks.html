@@ -365,41 +365,60 @@
         async function refreshCooldowns() {
           try {
             const res = await fetch(`/mytasks/${USER_ID}/demo-cooldowns`);
-            if (!res.ok) return;
+            if (!res.ok) return false;
             const cd = await res.json();
             startCountdown('weatherSimBtn', cd.simulator, SIM_LABEL);
             startCountdown('resetDemoBtn', cd.reset, RESET_LABEL);
-          } catch (e) { /* the server still refuses runs inside the cooldown */ }
+            return true;
+          } catch (e) { return false; /* the server still refuses runs inside the cooldown */ }
         }
         document.addEventListener('DOMContentLoaded', refreshCooldowns);
+
+        // ── Simulator module lock: while a run or a reset (and its in-place refresh) is in
+        // progress, both buttons and the dropdown are disabled. The server has its own lock (409).
+        const SPIN = label => `<span class="material-symbols-outlined text-base animate-spin">progress_activity</span> ${label}`;
+        function lockSimModule() {
+          Object.keys(_countdowns).forEach(id => { clearInterval(_countdowns[id]); delete _countdowns[id]; });
+          ['weatherSimBtn', 'resetDemoBtn', 'resetDemoConfirmBtn', 'weatherScenarioSelect'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.disabled = true; el.classList.add('opacity-70', 'cursor-not-allowed'); }
+          });
+        }
+        async function unlockSimModule() {
+          ['resetDemoConfirmBtn', 'weatherScenarioSelect'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.disabled = false; el.classList.remove('opacity-70', 'cursor-not-allowed'); }
+          });
+          document.getElementById('resetDemoConfirmBtn').textContent = 'Confirm reset';
+          // The cooldowns afterwards come from the server; without them, just re-enable.
+          if (!(await refreshCooldowns())) {
+            startCountdown('weatherSimBtn', 0, SIM_LABEL);
+            startCountdown('resetDemoBtn', 0, RESET_LABEL);
+          }
+        }
 
         async function runWeatherSimulator() {
           const btn = document.getElementById('weatherSimBtn');
           const sel = document.getElementById('weatherScenarioSelect');
-          btn.disabled = true;
-          btn.innerHTML = '<span class="material-symbols-outlined text-base animate-spin">progress_activity</span> Running…';
+          const scenario = sel ? sel.value : 'typical';
+          lockSimModule();
+          btn.innerHTML = SPIN('Updating your plan…');
           try {
             const res = await fetch(`/mytasks/${USER_ID}/run-weather-simulator`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ scenario: sel ? sel.value : 'typical' }),
+              body: JSON.stringify({ scenario }),
             });
             const data = await res.json().catch(() => ({}));
             showSimToast(res.ok ? (data.message || 'Simulation complete!') : (data.error || 'Simulation failed.'), res.ok);
             if (res.ok) {
               setScenarioBanner(data.banner);
-              await refreshCooldowns();
-              setTimeout(() => location.reload(), 1500);   // plan, tasks, insights banner follow the update
-              return;
-            }
-            if (res.status === 429) {
-              startCountdown('weatherSimBtn', data.retry_after || res.headers.get('Retry-After'), SIM_LABEL);
-              return;
+              if (!(await refreshPlanViews())) return;     // a refresh failed: the page reloads
             }
           } catch (e) {
             showSimToast('Could not reach server.', false);
           }
-          startCountdown('weatherSimBtn', 0, SIM_LABEL);
+          await unlockSimModule();
         }
 
         function askResetDemo() {
@@ -417,27 +436,49 @@
 
         async function runResetDemo() {
           const btn = document.getElementById('resetDemoConfirmBtn');
-          btn.disabled = true;
+          lockSimModule();
           btn.textContent = 'Resetting…';
+          document.getElementById('resetDemoBtn').innerHTML = SPIN('Resetting…');
           try {
             const res = await fetch(`/mytasks/${USER_ID}/reset-demo`, { method: 'POST' });
             const data = await res.json().catch(() => ({}));
             showSimToast(res.ok ? (data.message || 'Demo reset.') : (data.error || 'Reset failed.'), res.ok);
             if (res.ok) {
               setScenarioBanner(null);
-              await refreshCooldowns();
-              setTimeout(() => location.reload(), 1500);
-              return;
-            }
-            if (res.status === 429) {
-              startCountdown('resetDemoBtn', data.retry_after || res.headers.get('Retry-After'), RESET_LABEL);
+              const sel = document.getElementById('weatherScenarioSelect');
+              if (sel) { sel.value = 'typical'; updateScenarioInfo(); }
+              btn.textContent = 'Updating your plan…';
+              document.getElementById('resetDemoBtn').innerHTML = SPIN('Updating your plan…');
+              if (!(await refreshPlanViews())) return;     // a refresh failed: the page reloads
             }
           } catch (e) {
             showSimToast('Could not reach server.', false);
           }
-          btn.disabled = false;
-          btn.textContent = 'Confirm reset';
+          await unlockSimModule();
           cancelResetDemo();
+        }
+
+        // ── In-place refresh after a plan change (simulator, Reset demo, decision actions):
+        // everything on this page that depends on the plan, then the notifications at once (the
+        // change alert without waiting for the 10-s poll). Any failure → a full reload instead.
+        async function refreshPlanViews() {
+          try {
+            const results = await Promise.all([
+              loadPendingTasks(),            // incl. the recommended order when it is the sort
+              reloadAllTasksIfOpen(),
+              loadUpcomingHarvest(),
+              loadInsights(),                // hero + "farm changed" banner
+            ]);
+            if (results.includes(false)) throw new Error('refresh failed');
+            loadUnreadCount();
+            loadCriticalQueue();
+            if (window.checkNotificationsNow) window.checkNotificationsNow();
+            return true;
+          } catch (e) {
+            console.warn('In-place refresh failed, reloading:', e);
+            location.reload();
+            return false;
+          }
         }
 
         async function runRefreshData() {
@@ -1090,9 +1131,28 @@
         if (sortState.field === 'recommended') await loadRecommendedOrder();
         updateSubtitle();
         renderFilteredPendingTasks();
+        return true;
       } catch (e) {
         document.getElementById('tasks-section-subtitle').textContent = 'Failed to load tasks';
         console.error('loadPendingTasks:', e);
+        return false;
+      }
+    }
+
+    // The all-tasks list after a plan change: re-fetched if it is open, else fetched when opened.
+    async function reloadAllTasksIfOpen() {
+      cachedAllTasks = null;
+      if (!isViewingAll) return true;
+      try {
+        const res = await fetch(`${TASKS_API}/tasks?per_page=500`);
+        if (!res.ok) throw new Error(res.status);
+        const data = await res.json();
+        cachedAllTasks = data.task_cards || [];
+        renderFilteredAllTasks();
+        return true;
+      } catch (e) {
+        console.error('reloadAllTasksIfOpen:', e);
+        return false;
       }
     }
 
@@ -2061,7 +2121,7 @@
         if (!res.ok) throw new Error(res.status);
         const data = await res.json();
         const crops = data.crops || [];
-        if (!crops.length) { card.style.display = 'none'; return; }
+        if (!crops.length) { card.style.display = 'none'; return true; }
         const fmt = iso => new Date(iso + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
         const a = new Date(data.earliest + 'T00:00'), b = new Date(data.latest + 'T00:00');
         let window_;
@@ -2077,9 +2137,11 @@
           <li><span class="font-semibold">${escapeHtml(c.crop)}</span> ${escapeHtml(fmt(c.harvest))}${c.field ? ` <span class="text-on-surface-variant">· ${escapeHtml(c.field)}</span>` : ''}${c.moved && c.planned ? ` <span class="text-on-surface-variant text-xs">(moved from ${escapeHtml(fmt(c.planned))})</span>` : ''}</li>`).join('');
         document.getElementById('harvest-schedule-link').href = `/${USER_ID}/seasonal-plan-page`;
         card.style.display = '';
+        return true;
       } catch (e) {
         console.warn('Upcoming harvest load failed:', e);
         card.style.display = 'none';
+        return false;
       }
     }
 
@@ -2095,13 +2157,15 @@
         insightsReport = data.report;
         renderInsightsHero();
         if (!document.getElementById('insightsModal').classList.contains('hidden')) renderInsightsModal();
-        if (data.generating && !insightsGenerating) {          // started elsewhere: follow it
+        if (data.generating && !insightsGenerating) {          // started elsewhere: follow it (not awaited)
           setInsightsBusy(true);
-          try { await pollInsights(insightsReport ? insightsReport.id : null); } finally { setInsightsBusy(false); }
+          pollInsights(insightsReport ? insightsReport.id : null).finally(() => setInsightsBusy(false));
         }
+        return true;
       } catch (e) {
         console.warn('Task insights load failed:', e);
         renderInsightsHero();
+        return false;
       }
     }
 
