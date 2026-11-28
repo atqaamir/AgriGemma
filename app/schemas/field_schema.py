@@ -33,9 +33,15 @@ class FieldCardSchema(Schema):
     currently_active = fields.Bool()
 
     crop = fields.Method("get_crop")
+    plan_status = fields.Method("get_plan_status")
     task_count = fields.Method("get_task_count")
     pending_task_count = fields.Method("get_pending_task_count")
     tasks_preview = fields.Method("get_tasks_preview")
+
+    def get_plan_status(self, obj):
+        """The field's crop: its decision state from the plan (see PlanOverrideService.plan_status)."""
+        from app.services.plan_override_service import PlanOverrideService
+        return PlanOverrideService.plan_status(obj.crop) if obj.crop else None
 
     def get_crop(self, obj):
         if obj.crop:

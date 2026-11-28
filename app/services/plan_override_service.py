@@ -288,6 +288,36 @@ class PlanOverrideService:
         return {"not_feasible": False, "date": day, "overdue": bool(day and day < clock.today())}
 
     @staticmethod
+    def plan_status(crop) -> str | None:
+        """The farmer's decision state of a crop that is not sown yet, read from the plan (the crop
+        record is not changed): "Skipped this season", "Sowing planned: 9 May (your decision)" after
+        Sow anyway, "Sowing decision pending" when the weekly plan needs a decision; else None."""
+        from app.repositories.plan_event_override_repository import PlanEventOverrideRepository
+        from app.utils import clock
+        if crop is None or crop.planting_date:
+            return None
+        entry = PlanOverrideService.match_entry(crop.user_id, crop.crop_name_id, crop.field_id, warn=False)
+        if entry is None or entry.feasibility == "Not Feasible":
+            return None
+        if entry.skipped_on:
+            return "Skipped this season"
+        if PlanOverrideService.effective_dates(entry, clock.today())["sowing_done_on"]:
+            return None
+        sow = next((r for r in PlanEventOverrideRepository.get_farmer_planned(entry.id)
+                    if r.event_type == "sowing"), None)
+        if sow is not None:
+            return f"Sowing planned: {sow.actual_date.day} {sow.actual_date.strftime('%b')} (your decision)"
+        try:
+            from app.services.weekly_planning_service.weekly_planner_service import WeeklyPlannerService
+            name = entry.crop_name_rel.name if entry.crop_name_rel else None
+            status = next((e.get("sowing_status") for e in WeeklyPlannerService.show_active_plan(crop.user_id)
+                           .get("entries", []) if e.get("crop_name") == name), None)
+        except Exception:
+            logger.exception("plan status: weekly plan for user %s", crop.user_id)
+            return None
+        return "Sowing decision pending" if status in ("decision_needed", "overdue") else None
+
+    @staticmethod
     def upcoming_harvests(user_id: int, today: date | None = None) -> list[dict]:
         """Effective harvest date (overrides applied) of each feasible crop in the user's active
         seasonal plan that is still ahead, earliest first: {crop, field, harvest, planned, moved, status}.

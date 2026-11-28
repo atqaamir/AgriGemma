@@ -25,6 +25,7 @@ class CropCardSchema(Schema):
 
     growth_progress = fields.Method("get_growth_progress")
     planned_label = fields.Method("get_planned_label")
+    plan_status = fields.Method("get_plan_status")
     field = fields.Method("get_field")
     task_count = fields.Method("get_task_count")
     pending_task_count = fields.Method("get_pending_task_count")
@@ -37,6 +38,10 @@ class CropCardSchema(Schema):
     def get_planned_label(self, obj):
         from app.services.plan_override_service import PlanOverrideService
         return PlanOverrideService.planned_sowing_label(obj)
+
+    def get_plan_status(self, obj):
+        from app.services.plan_override_service import PlanOverrideService
+        return PlanOverrideService.plan_status(obj)
 
     def get_field(self, obj):
         if obj.field:

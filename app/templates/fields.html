@@ -780,6 +780,7 @@
                     </p>
                     <span class="text-[10px] font-bold ${getHealthColor(field.health_status)}">${score}%</span>
                   </div>
+                  ${field.plan_status ? `<p class="plan-status text-[10px] font-semibold mt-0.5 leading-snug ${field.plan_status.startsWith('Sowing planned') ? 'text-primary' : 'text-error'}">${escapeHtml(field.plan_status)}</p>` : ''}
                 </div>
 
                 <div class="flex items-center gap-2 py-1">

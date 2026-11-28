@@ -747,7 +747,9 @@
                   </p>
                   <span class="text-[10px] font-bold ${getHealthColor(crop.health_status)}">${progress}%</span>
                 </div>
-                ${crop.planned_label ? `<p class="text-[10px] text-on-surface-variant italic mt-0.5 truncate">${escapeHtml(crop.planned_label)}</p>` : ''}
+                ${crop.plan_status
+                  ? `<p class="plan-status text-[10px] font-semibold mt-0.5 leading-snug ${crop.plan_status.startsWith('Sowing planned') ? 'text-primary' : 'text-error'}">${escapeHtml(crop.plan_status)}</p>`
+                  : crop.planned_label ? `<p class="text-[10px] text-on-surface-variant italic mt-0.5 truncate">${escapeHtml(crop.planned_label)}</p>` : ''}
               </div>
 
               <div class="flex items-center gap-2 py-1">
