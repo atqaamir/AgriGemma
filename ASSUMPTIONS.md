@@ -586,6 +586,12 @@ The following improvements and extensions are planned for future development ite
   heavy rain that day or the next, so fertilizer isn't washed away) and harvest (first dry day around maturity),
   with window lengths from validated rule data and "decision needed" when a window runs out. Today fertilization
   and harvest still use "delay by N days" rules, which can add up and never move earlier.
+- Farmer-chosen sowing date: let the farmer pick any day, including one the rules rate unsuitable, with a warning
+  that shows why (e.g. temperature and sunlight vs. what the crop prefers) and the first suitable day; store it as
+  `farmer_planned` and cascade from it. The system informs, the farmer decides.
+- After a farmer-chosen date, the forecast never moves it. If an earlier suitable day appears inside the window,
+  suggest it instead of overriding: a notification with [Move to <day>] / [Keep <date>], remembering "keep" so the
+  farmer isn't asked again.
 - Season lifecycle: a plan ends after the last harvest; the farmer is prompted to plan the next season 4–6 weeks
   before its sowing window (needs Rabi crops).
 - Add pre-sowing irrigation (rauni) as its own planned event, with rule data.
