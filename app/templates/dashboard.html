@@ -697,7 +697,9 @@
               <div class="mt-1.5 h-1.5 bg-surface-variant rounded-full overflow-hidden">
                 <div class="${stage.bar} h-full rounded-full" style="width:${pct}%"></div>
               </div>
-              <p class="text-[10px] ${stage.text} mt-1">${crop.planned_label ? escapeHtml(crop.planned_label) : stage.label}</p>
+              ${crop.plan_status
+                ? `<p class="plan-status text-[10px] font-semibold mt-1 leading-snug ${crop.plan_status.startsWith('Sowing planned') ? 'text-primary' : 'text-error'}">${escapeHtml(crop.plan_status)}</p>`
+                : `<p class="text-[10px] ${stage.text} mt-1">${crop.planned_label ? escapeHtml(crop.planned_label) : stage.label}</p>`}
             </div>
           </div>`;
       }).join('');
